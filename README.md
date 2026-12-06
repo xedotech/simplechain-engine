@@ -1,45 +1,132 @@
-# Pysimplechain
-## Python implementation of a blockchain in less than 200 lines of code
-A Python Implementation of a simple blockchain. Less than 200 lines of code.
+# SimpleChain Engine
 
-![Build Status][build-image]
+[![CI](https://github.com/xedotech/simplechain-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/xedotech/simplechain-engine/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)
 
-## Description
+**SimpleChain Engine** (`simplechain-engine`) is a modular Python 3.11+ blockchain protocol engine implementing Ed25519 signed transactions, SHA-256 Merkle inclusion proofs, nonce-enforced fee-prioritized mempool scheduling, dynamic-difficulty Proof-of-Work mining, deterministic stake-weighted Proof-of-Stake validator selection, longest-valid-chain fork reorganization, and pinpoint chain tamper auditing.
 
-The Pysimplechain implementation is focused almost exclusively in the hashed ledger feature. It does not include any advanced feature like a distributed ledger or a consensus protocol via proof of work. Here you'll also find that the idea of the "transaction" is abstracted to a more general concept of "`message`" that can contain any type of data.
+---
 
-For that reason, the goal of this project is to explain and to make clearer how is a blockchain structured at the very core. It's not built with the intention to replicate an advanced blockchain like Bitcoin or Ethereum.
+## Architecture
 
-The following blockchain implemented in the simple_chain.py file is composed of 3 classes. The `Message()` class, the `Block()` class and the `Chain()`.
+```text
+src/simplechain/
+├── __init__.py     # Public API exports
+├── crypto.py       # Ed25519 keypairs, canonical JSON bytes, SHA-256 & sc_ address derivation
+├── merkle.py       # Domain-separated SHA-256 Merkle tree root, proof generation & verification
+├── tx.py           # Canonical Transaction, state validation, replay/double-spend checks & Mempool
+├── consensus.py    # PoW miner + logarithmic bit retargeting; deterministic stake-weighted PoS
+├── chain.py        # Block & Blockchain ledger, fork resolution (resolve_fork), audit_chain()
+├── cli.py          # `simplechain` CLI (`init`, `keygen`, `mine`, `audit`, `demo`)
+└── api.py          # JSON-RPC 2.0 node dispatcher (`JsonRpcNode`) + optional FastAPI wrapper
+```
 
-A `message` is the basic data container. It is sealed when added to a block and has 2 hashes that identify it: the payload hash and the block hash.
-Each message is linked to the previous message via hash pointers (the `prev_hash` attribute). The `validate` message method will ensure the integrity of each message, but will not check if the hash pointers are correct. This is left to the `validate` method in the `Block()` class.
+### Key Protocol Guarantees
 
-A `block` can contain 1,...,n messages that are linked sequentially one after the other. When a `block` is added to the `chain`, it's sealed and validated to
-ensure that the messages are correctly ordered and the hash pointers match. Once the block is sealed and hashed, it is validated by checking the expected vs the actual.
+- **Ed25519 Authentication & Address Binding (`crypto.py`, `tx.py`)**: Every transfer transaction carries canonical JSON signing bytes signed with a 32-byte Ed25519 private key and bound to a derived `sc_<40-hex>` address.
+- **Domain-Separated Merkle Proofs (`merkle.py`)**: Computes block Merkle roots with `0x00`/`0x01` domain separation, builds compact inclusion paths via `generate_merkle_proof(tx_hashes, index)`, and verifies proofs independently via `verify_merkle_proof(tx_hash, proof, root)`.
+- **Replay, Balance & Double-Spend Defense (`tx.py`)**: The `Mempool` enforces sequential account nonces, rejects duplicate or conflicting `(sender, nonce)` transactions, verifies total pending spend against confirmed balances, and orders block candidates by highest fee while preserving per-sender nonce order.
+- **Dual Consensus Engines (`consensus.py`)**:
+  - **Proof-of-Work**: Searches block header nonces against leading zero bit targets (`difficulty_bits`) and retargets difficulty dynamically from observed epoch block timestamps vs. target block intervals.
+  - **Proof-of-Stake Simulator**: Deterministically elects block proposers weighted proportionally to active stake via `ValidatorSet` (`select_validator` and `simulate_selection`).
+- **Fork Resolution & Pinpoint Auditing (`chain.py`)**:
+  - `resolve_fork(candidate_blocks)` validates candidate forks end-to-end from shared genesis and performs longest-valid-chain reorganization (re-queuing orphaned mempool transactions safely).
+  - `audit_chain()` checks block linkage, transaction signatures, nonces, balances, coinbase subsidy caps, Merkle roots, header hashes, and consensus proofs—returning `AuditReport` with exact `(failing_block_index, failing_tx_index, reason)`.
 
-A `chain` can contain 1,...,m blocks that are linked sequentially one after another. The chain integrity can be validated at any time calling the `validate` method, which will call each block's validate method and will raise an `InvalidBlockchain` exception.
+---
 
-## Interactivity:
+## Installation & Quick Start
 
-A `manager()` function is provided to interact with the blockchain via the Terminal/Console. The basic actions are:
+### Run Tests & Lint with `uv`
 
-* **Add Message to Block:** Allows to add a message to the current block.
-* **Add Block to Chain:** Allows to add the current block to the chain if it's not empty.
-* **Show Block:** Asks for an index and if exists a block with that index, returns some of the block attributes.
-* **Show Chain:** Returns some of the block attributes for each block in the chain.
-* **Validate Integrity:** Returns True if the integrity is validated, terminates the program raisiing the appropiate exception otherwise.
-* **Exit:** Terminates the program and deletes the blockchain.
+```bash
+uv run --with cryptography --with pytest pytest -v
+uv run --with ruff ruff check src tests
+```
 
+### Install Locally
 
-## Contribute
-Hey there! New ideas are welcome: open/close issues, fork the repo and share your code with a Pull Request.
+```bash
+pip install -e .
+# Optional FastAPI JSON-RPC server dependencies:
+pip install -e ".[api]"
+```
 
-Clone this project to your computer:
+### Python Library Usage
 
-`git clone https://github.com/EricAlcaide/pysimplechain`
+```python
+from simplechain import (
+    Blockchain,
+    PoWConfig,
+    create_signed_tx,
+    generate_keypair,
+    verify_merkle_proof,
+)
 
-## Meta
-[Eric Alcaide](https://github.com/hypnopump/) – [@eric_alcaide](https://twitter.com/eric_alcaide) – ericalcaide1@gmail.com
+alice = generate_keypair()
+bob = generate_keypair()
+miner = generate_keypair()
 
-[build-image]: https://img.shields.io/travis/rust-lang/rust/master.svg "Build Status"
+chain = Blockchain(
+    initial_balances={alice.address: 500},
+    block_reward=50,
+    pow_config=PoWConfig(initial_difficulty_bits=6, target_block_time_s=2.0, retarget_interval=4),
+)
+
+tx = create_signed_tx(alice, bob.address, amount=125, fee=5, nonce=0, memo="payment")
+chain.submit_transaction(tx)
+block = chain.mine_block(miner.address)
+
+proof = chain.get_merkle_proof(block_index=1, tx_index=1)
+assert verify_merkle_proof(block.transactions[1].tx_hash, proof, block.merkle_root)
+assert chain.audit_chain().valid
+```
+
+### CLI Usage (`simplechain`)
+
+```bash
+# Run self-contained end-to-end protocol demo
+uv run --with cryptography simplechain demo
+
+# Generate an Ed25519 keypair
+uv run --with cryptography simplechain keygen
+
+# Initialize a chain, mine a block, and audit integrity
+uv run --with cryptography simplechain init --chain chain.json --fund sc_demo:1000
+uv run --with cryptography simplechain mine --chain chain.json --miner sc_miner
+uv run --with cryptography simplechain audit --chain chain.json
+```
+
+### Optional FastAPI JSON-RPC Node
+
+```python
+import uvicorn
+from simplechain import Blockchain, create_app
+
+app = create_app(Blockchain())
+uvicorn.run(app, host="127.0.0.1", port=8000)
+```
+
+Supported JSON-RPC 2.0 methods on `POST /rpc`: `node_info`, `get_balance`, `get_nonce`, `get_block`, `get_mempool`, `submit_transaction`, `mine_block`, `get_merkle_proof`, `verify_merkle_proof`, and `audit_chain`.
+
+---
+
+## Upstream Attribution & Enhancements
+
+This repository is modernized from the MIT-licensed upstream project **[hypnopump/pysimplechain](https://github.com/hypnopump/pysimplechain)** (`Copyright (c) 2017 Eric Alcaide`).
+
+While the original `pysimplechain` provided a minimal single-file (<200 lines) educational chain of `Message`, `Block`, and `SimpleChain` objects without consensus, cryptography, or ledger state, **`simplechain-engine`** expands and upgrades it into a structured protocol engine:
+
+- **Modular Package Layout**: Replaced the single script `simple_chain.py` with typed Python 3.11+ modules under `src/simplechain/` (`crypto`, `merkle`, `tx`, `consensus`, `chain`, `cli`, `api`) and `pyproject.toml` packaging.
+- **Cryptographic Identities & Canonical Transactions**: Added real Ed25519 keypair generation, `sc_` address derivation, deterministic JSON canonical signing, and signature verification (`cryptography`).
+- **Merkle Tree Commitments**: Replaced linear hash chaining inside blocks with SHA-256 Merkle roots, inclusion proof generation (`generate_merkle_proof`), and standalone verification (`verify_merkle_proof`).
+- **State Machine & Mempool**: Added balance tracking, sequential account nonce replay protection, double-spend rejection, and fee-prioritized transaction selection (`Mempool`).
+- **PoW & PoS Consensus**: Added Proof-of-Work mining with logarithmic difficulty bit retargeting and a deterministic stake-weighted Proof-of-Stake validator simulator (`ValidatorSet`).
+- **Fork Resolution & Auditing**: Added longest-valid-chain fork reorganization (`resolve_fork`), structured tamper diagnostics (`audit_chain`), CLI commands, an optional FastAPI JSON-RPC node wrapper, CI workflow, and comprehensive `pytest` coverage.
+
+---
+
+## License
+
+MIT License — preserves upstream `Copyright (c) 2017 Eric Alcaide` and adds `Copyright (c) 2026 xedotech`. See [LICENSE](LICENSE).

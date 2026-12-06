@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "simplechain-engine"
+version = "0.2.0"
+description = "SimpleChain Engine — Modular Python blockchain engine with Ed25519 transactions, Merkle proofs, mempool, PoW/PoS consensus & fork resolution"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+authors = [
+    { name = "xedotech", email = "Oviezibe.official@gmail.com" },
+]
+keywords = [
+    "blockchain",
+    "cryptography",
+    "merkle-tree",
+    "consensus",
+    "ed25519",
+    "proof-of-work",
+    "proof-of-stake",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+]
+dependencies = [
+    "cryptography>=42.0.0",
+]
+
+[project.optional-dependencies]
+api = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+simplechain = "simplechain.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/xedotech/simplechain-engine"
+Repository = "https://github.com/xedotech/simplechain-engine"
+Upstream = "https://github.com/hypnopump/pysimplechain"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/simplechain"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B", "SIM"]
+ignore = ["B008"]
